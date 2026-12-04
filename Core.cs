@@ -44,6 +44,68 @@ namespace TwitchTRA
         public string Name { get; set; }
     }
 
+    public class ViewerStatistics
+    {
+        public int Count { get; private set; }
+        public double? Average { get; private set; }
+        public int? Peak { get; private set; }
+
+        public ViewerStatistics(List<Sample> samples)
+        {
+            Count = samples.Count;
+            Average = Count == 0 ? (double?)null : samples.Average(x => x.Viewers);
+            Peak = Count == 0 ? (int?)null : samples.Max(x => x.Viewers);
+        }
+    }
+
+    public class ViewerDay : ViewerStatistics
+    {
+        public DateTime Date { get; private set; }
+        public string Games { get; private set; }
+
+        public ViewerDay(DateTime date, List<Sample> samples) : base(samples)
+        {
+            Date = date;
+            Games = String.Join(", ", samples.Select(x => String.IsNullOrEmpty(x.Game) ? "Ohne Kategorie" : x.Game).Distinct().OrderBy(x => x));
+        }
+    }
+
+    public class ViewerGame : ViewerStatistics
+    {
+        public string Game { get; private set; }
+
+        public ViewerGame(List<Sample> samples) : base(samples)
+        {
+            Game = String.IsNullOrEmpty(samples.Last().Game) ? "Ohne Kategorie" : samples.Last().Game;
+        }
+    }
+
+    public class ThirtyDayStatistics
+    {
+        public DateTime Start { get; private set; }
+        public DateTime End { get; private set; }
+        public ViewerStatistics Total { get; private set; }
+        public List<ViewerDay> Days { get; private set; }
+        public List<ViewerGame> Games { get; private set; }
+
+        public ThirtyDayStatistics(History history, DateTime today)
+        {
+            Start = today.Date.AddDays(-29);
+            End = today.Date.AddDays(1);
+            var samples = history.Samples.Where(x => x.AtUtc.ToLocalTime().Date >= Start && x.AtUtc.ToLocalTime().Date < End)
+                .OrderBy(x => x.AtUtc).ToList();
+            Total = new ViewerStatistics(samples);
+            var byDay = samples.GroupBy(x => x.AtUtc.ToLocalTime().Date).ToDictionary(g => g.Key, g => g.ToList());
+            Days = Enumerable.Range(0, 30).Select(offset => {
+                DateTime date = Start.AddDays(offset);
+                List<Sample> daily;
+                return new ViewerDay(date, byDay.TryGetValue(date, out daily) ? daily : new List<Sample>());
+            }).ToList();
+            Games = samples.GroupBy(x => String.IsNullOrEmpty(x.GameId) ? "none" : x.GameId)
+                .Select(g => new ViewerGame(g.ToList())).OrderByDescending(g => g.Average).ThenBy(g => g.Game).ToList();
+        }
+    }
+
     public class FollowChange
     {
         public DateTime AtUtc { get; set; }

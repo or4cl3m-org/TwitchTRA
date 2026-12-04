@@ -143,6 +143,32 @@ class Tests
         var monthEvents = EventTimeline.InPeriod(timeline, new DateTime(2025, 1, 31), false);
         Check(monthEvents.Count == 3 && monthEvents.Any(x => x.Person == "Next") && !monthEvents.Any(x => x.Person == "First"), "Month boundaries");
         Check(EventTimeline.NextPeriod(EventTimeline.PeriodStart(new DateTime(2024, 2, 29), false), false) == new DateTime(2024, 3, 1), "Leap month navigation");
+        var statisticsHistory = new History();
+        DateTime statisticsToday = new DateTime(2025, 1, 5);
+        DateTime statisticsStart = statisticsToday.AddDays(-29);
+        statisticsHistory.Samples.Add(new Sample { AtUtc = statisticsToday.AddHours(12).ToUniversalTime(), GameId = "1", Game = "Renamed", Viewers = 30 });
+        statisticsHistory.Samples.Add(new Sample { AtUtc = statisticsStart.AddTicks(-1).ToUniversalTime(), GameId = "old", Game = "Outside", Viewers = 999 });
+        statisticsHistory.Samples.Add(new Sample { AtUtc = statisticsStart.ToUniversalTime(), GameId = "1", Game = "Original", Viewers = 10 });
+        statisticsHistory.Samples.Add(new Sample { AtUtc = statisticsToday.AddHours(13).ToUniversalTime(), GameId = "2", Game = "Renamed", Viewers = 20 });
+        statisticsHistory.Samples.Add(new Sample { AtUtc = statisticsToday.AddHours(14).ToUniversalTime(), GameId = "", Game = "", Viewers = 0 });
+        statisticsHistory.Samples.Add(new Sample { AtUtc = statisticsToday.AddDays(1).ToUniversalTime(), GameId = "future", Game = "Tomorrow", Viewers = 999 });
+        var statistics = new ThirtyDayStatistics(statisticsHistory, statisticsToday.AddHours(18));
+        Check(statistics.Start == statisticsStart && statistics.End == statisticsToday.AddDays(1) &&
+            statistics.Days.Count == 30 && statistics.Total.Count == 4 && statistics.Total.Average == 15 && statistics.Total.Peak == 30,
+            "Thirty local calendar days include start and today but exclude outside samples");
+        Check(statistics.Days.First().Count == 1 && statistics.Days.Last().Count == 3 &&
+            statistics.Days.Last().Average == 50.0 / 3 && statistics.Days.Last().Peak == 30 &&
+            statistics.Days.Last().Games.Contains("Renamed") && statistics.Days.Last().Games.Contains("Ohne Kategorie"),
+            "Daily viewer statistics and games");
+        Check(statistics.Days[1].Count == 0 && !statistics.Days[1].Average.HasValue && !statistics.Days[1].Peak.HasValue,
+            "Missing days must not report zero viewers");
+        Check(statistics.Games.Count == 3 && statistics.Games.Any(x => x.Game == "Renamed" && x.Count == 2 && x.Average == 20 && x.Peak == 30) &&
+            statistics.Games.Any(x => x.Game == "Ohne Kategorie" && x.Average == 0 && x.Peak == 0),
+            "Games grouped by ID with latest name and actual zero viewer samples preserved");
+        var emptyStatistics = new ThirtyDayStatistics(new History(), new DateTime(2024, 3, 1));
+        Check(emptyStatistics.Start == new DateTime(2024, 2, 1) && emptyStatistics.Days.Count == 30 &&
+            emptyStatistics.Games.Count == 0 && !emptyStatistics.Total.Average.HasValue && !emptyStatistics.Total.Peak.HasValue,
+            "Empty statistics and thirty-day window across leap day");
         string path = Path.Combine(Path.GetTempPath(), "TwitchTRA-test-" + Guid.NewGuid().ToString("N"));
         Store.DirectoryPath = path;
         try

@@ -46,6 +46,10 @@ namespace TwitchTRA
         readonly DataGridView moderation = new DataGridView();
         readonly DataGridView events = new DataGridView();
         readonly DataGridView support = new DataGridView();
+        readonly DataGridView statisticsDays = new DataGridView();
+        readonly DataGridView statisticsGames = new DataGridView();
+        readonly Label statisticsSummary = new Label();
+        readonly Label statisticsInfo = new Label();
         readonly Label supportSummary = new Label();
         readonly Label supportStatus = new Label();
         readonly ToolTip statusTip = new ToolTip();
@@ -164,6 +168,7 @@ namespace TwitchTRA
             var moderationTab = new TabPage("Moderation") { BackColor = surface, Padding = new Padding(3) };
             var eventsTab = new TabPage("Ereignisse") { BackColor = surface, Padding = new Padding(3) };
             var supportTab = new TabPage("Abos & Bits") { BackColor = surface, Padding = new Padding(3) };
+            var statisticsTab = new TabPage("Statistik") { BackColor = surface, Padding = new Padding(3) };
             ConfigureGrid(games);
             ConfigureGrid(changes);
             ConfigureGrid(moderation);
@@ -198,11 +203,13 @@ namespace TwitchTRA
             moderationTab.Controls.Add(moderation);
             eventsTab.Controls.Add(CreateEventsView());
             supportTab.Controls.Add(CreateSupportView());
+            statisticsTab.Controls.Add(CreateStatisticsView());
             tabs.TabPages.Add(gamesTab);
             tabs.TabPages.Add(followsTab);
             tabs.TabPages.Add(moderationTab);
             tabs.TabPages.Add(eventsTab);
             tabs.TabPages.Add(supportTab);
+            tabs.TabPages.Add(statisticsTab);
             root.Controls.Add(tabs, 0, 5);
 
             login.Click += async (s, e) => await Run(Login);
@@ -270,6 +277,70 @@ namespace TwitchTRA
                 : "Live: " + lastStream.Viewers + " Zuschauer · " + lastStream.Game;
             renderedLiveStatus = "Angemeldet als " + api.Login + " · " + live + " · Aktualisiert: " + lastUpdate.ToString("HH:mm:ss");
             status.Text = renderedLiveStatus;
+        }
+
+        Control CreateStatisticsView()
+        {
+            var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, BackColor = surface };
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 32));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 44));
+            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            statisticsSummary.Dock = DockStyle.Fill;
+            statisticsSummary.ForeColor = Color.White;
+            statisticsSummary.AutoEllipsis = true;
+            statisticsSummary.Font = new Font("Segoe UI", 9, FontStyle.Bold);
+            statisticsInfo.Dock = DockStyle.Fill;
+            statisticsInfo.ForeColor = muted;
+            ConfigureGrid(statisticsDays);
+            ConfigureGrid(statisticsGames);
+            statisticsDays.Columns.Add("date", "Tag");
+            statisticsDays.Columns.Add("average", "Ø Zuschauer");
+            statisticsDays.Columns.Add("peak", "Maximum");
+            statisticsDays.Columns.Add("samples", "Stichproben");
+            statisticsDays.Columns.Add("games", "Spiele / Kategorien");
+            statisticsGames.Columns.Add("game", "Spiel / Kategorie");
+            statisticsGames.Columns.Add("average", "Ø Zuschauer");
+            statisticsGames.Columns.Add("peak", "Maximum");
+            statisticsGames.Columns.Add("samples", "Stichproben");
+            foreach (DataGridViewColumn column in statisticsDays.Columns) column.SortMode = DataGridViewColumnSortMode.NotSortable;
+            var detailTabs = new TabControl { Dock = DockStyle.Fill };
+            var dailyTab = new TabPage("Tagesverlauf") { BackColor = surface };
+            var gameTab = new TabPage("Spiele") { BackColor = surface };
+            dailyTab.Controls.Add(statisticsDays);
+            gameTab.Controls.Add(statisticsGames);
+            detailTabs.TabPages.Add(dailyTab);
+            detailTabs.TabPages.Add(gameTab);
+            layout.Controls.Add(statisticsSummary, 0, 0);
+            layout.Controls.Add(statisticsInfo, 0, 1);
+            layout.Controls.Add(detailTabs, 0, 2);
+            return layout;
+        }
+
+        void RenderStatistics()
+        {
+            statisticsDays.Rows.Clear();
+            statisticsGames.Rows.Clear();
+            if (history == null)
+            {
+                statisticsSummary.Text = "Letzte 30 Tage · Zuschauer und Spiele";
+                statisticsInfo.Text = "Verbinde deinen Kanal, um gespeicherte Live-Stichproben anzuzeigen.";
+                return;
+            }
+            var report = new ThirtyDayStatistics(history, DateTime.Today);
+            statisticsSummary.Text = report.Start.ToString("dd.MM.yyyy") + " – " + report.End.AddDays(-1).ToString("dd.MM.yyyy")
+                + "    |    Ø Zuschauer: " + (report.Total.Average.HasValue ? report.Total.Average.Value.ToString("N1") : "–")
+                + "    |    Maximum: " + (report.Total.Peak.HasValue ? report.Total.Peak.Value.ToString("N0") : "–")
+                + "    |    Spiele: " + report.Games.Count.ToString("N0");
+            statisticsInfo.Text = (report.Total.Count == 0 ? "Keine Live-Stichproben im Zeitraum." : report.Total.Count.ToString("N0") + " Live-Stichproben.")
+                + " Letzte 30 Kalendertage inkl. heute · Lokalzeit.\nNur lokale Erfassung; Ø aus Stichproben. Fehlende Tage sind keine null Zuschauer.";
+            foreach (var day in report.Days.AsEnumerable().Reverse())
+                statisticsDays.Rows.Add(day.Date.ToString("dd.MM.yyyy"),
+                    day.Average.HasValue ? day.Average.Value.ToString("N1") : "–",
+                    day.Peak.HasValue ? day.Peak.Value.ToString("N0") : "–", day.Count,
+                    day.Count == 0 ? "Keine Erfassung" : day.Games);
+            foreach (var game in report.Games)
+                statisticsGames.Rows.Add(game.Game, game.Average.Value.ToString("N1"), game.Peak.Value, game.Count);
+            statusTip.SetToolTip(statisticsSummary, statisticsSummary.Text);
         }
 
         Control CreateSupportView()
@@ -621,6 +692,7 @@ namespace TwitchTRA
             moderation.Rows.Clear();
             support.Rows.Clear();
             RenderEvents();
+            RenderStatistics();
             if (history == null)
             {
                 followersValue.Text = viewersValue.Text = peakValue.Text = changesValue.Text = "–";
