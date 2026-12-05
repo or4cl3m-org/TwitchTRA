@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -42,6 +43,13 @@ namespace TwitchTRA
     {
         public string Id { get; set; }
         public string Name { get; set; }
+    }
+
+    public class TwitchClip
+    {
+        public DateTime CreatedAt { get; set; }
+        public string Title { get; set; }
+        public string Url { get; set; }
     }
 
     public class ViewerStatistics
@@ -392,6 +400,41 @@ namespace TwitchTRA
                 Game = String.IsNullOrEmpty((string)stream["game_name"]) ? "Ohne Kategorie" : (string)stream["game_name"],
                 Viewers = Convert.ToInt32(stream["viewer_count"])
             };
+        }
+        public async Task<List<TwitchClip>> GetClips(DateTime nowUtc)
+        {
+            DateTime end = nowUtc.ToUniversalTime();
+            DateTime start = end.AddHours(-24);
+            string path = "clips?broadcaster_id=" + Uri.EscapeDataString(UserId)
+                + "&started_at=" + Uri.EscapeDataString(start.ToString("yyyy-MM-dd'T'HH:mm:ss.fffffff'Z'", CultureInfo.InvariantCulture))
+                + "&ended_at=" + Uri.EscapeDataString(end.ToString("yyyy-MM-dd'T'HH:mm:ss.fffffff'Z'", CultureInfo.InvariantCulture))
+                + "&first=100";
+            var clips = new List<TwitchClip>();
+            var ids = new HashSet<string>();
+            var cursors = new HashSet<string>();
+            string cursor = null;
+            do
+            {
+                var result = await Get(path + (cursor == null ? "" : "&after=" + Uri.EscapeDataString(cursor)));
+                foreach (Dictionary<string, object> item in (IList)result["data"])
+                {
+                    DateTime createdAt = DateTime.Parse((string)item["created_at"], CultureInfo.InvariantCulture,
+                        DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal);
+                    if (createdAt < start || createdAt > end) continue;
+                    string id = (string)item["id"];
+                    if (!ids.Add(id)) throw new InvalidDataException("Twitch-Clip-Liste enthält doppelte Einträge.");
+                    Uri url;
+                    if (!Uri.TryCreate((string)item["url"], UriKind.Absolute, out url) || url.Scheme != Uri.UriSchemeHttps ||
+                        (url.Host != "clips.twitch.tv" && url.Host != "www.twitch.tv" && url.Host != "twitch.tv"))
+                        throw new InvalidDataException("Twitch hat einen ungültigen Clip-Link geliefert.");
+                    clips.Add(new TwitchClip { CreatedAt = createdAt, Title = (string)item["title"], Url = url.AbsoluteUri });
+                }
+                var pagination = (Dictionary<string, object>)result["pagination"];
+                cursor = pagination.ContainsKey("cursor") ? (string)pagination["cursor"] : null;
+                if (!String.IsNullOrEmpty(cursor) && !cursors.Add(cursor))
+                    throw new InvalidOperationException("Clip-Paginierung wiederholt sich.");
+            } while (!String.IsNullOrEmpty(cursor));
+            return clips.OrderByDescending(x => x.CreatedAt).ToList();
         }
         public async Task<List<Follower>> GetFollowers()
         {

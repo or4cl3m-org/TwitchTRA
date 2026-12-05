@@ -104,6 +104,43 @@ class Tests
         Check(stream != null && stream.GameId == "42" && stream.Viewers == 17, "Live stream JSON array");
         fake.Response = "{\"data\":[]}";
         Check(twitch.GetStream().GetAwaiter().GetResult() == null, "Offline stream JSON array");
+        DateTime clipNow = new DateTime(2025, 1, 2, 12, 0, 0, DateTimeKind.Utc);
+        DateTime clipStart = clipNow.AddHours(-24);
+        var clipJson = new JavaScriptSerializer();
+        fake.Responses.Enqueue(clipJson.Serialize(new {
+            data = new[] {
+                new { id = "old", title = "Old clip", url = "https://clips.twitch.tv/old", created_at = clipStart.AddSeconds(-1).ToString("o") },
+                new { id = "start", title = "At start", url = "https://clips.twitch.tv/start", created_at = clipStart.ToString("o") },
+                new { id = "end", title = "At end", url = "https://www.twitch.tv/streamer/clip/end", created_at = clipNow.ToString("o") },
+                new { id = "future", title = "Future", url = "https://clips.twitch.tv/future", created_at = clipNow.AddSeconds(1).ToString("o") }
+            },
+            pagination = new { cursor = "next" }
+        }));
+        fake.Responses.Enqueue(clipJson.Serialize(new {
+            data = new[] {
+                new { id = "middle", title = "Within range", url = "https://clips.twitch.tv/middle", created_at = clipNow.AddHours(-1).ToString("o") }
+            },
+            pagination = new { }
+        }));
+        int firstClipRequest = fake.Urls.Count;
+        var clips = twitch.GetClips(clipNow).GetAwaiter().GetResult();
+        Check(clips.Count == 3 && clips[0].Url == "https://www.twitch.tv/streamer/clip/end" &&
+            clips.Any(x => x.CreatedAt == clipStart) && !clips.Any(x => x.Url.EndsWith("/old") || x.Url.EndsWith("/future")),
+            "Clips include only the exact trailing 24-hour window and are sorted newest first");
+        Check(fake.Urls.Count == firstClipRequest + 2 && fake.Urls[firstClipRequest].Contains("broadcaster_id=123")
+            && Uri.UnescapeDataString(fake.Urls[firstClipRequest]).Contains("started_at=2025-01-01T12:00:00.0000000Z")
+            && Uri.UnescapeDataString(fake.Urls[firstClipRequest]).Contains("ended_at=2025-01-02T12:00:00.0000000Z")
+            && fake.Urls[firstClipRequest + 1].Contains("after=next"), "Clip query uses 24-hour bounds and follows pagination");
+        fake.Response = clipJson.Serialize(new {
+            data = new[] {
+                new { id = "bad-link", title = "External", url = "https://example.com/clip", created_at = clipNow.ToString("o") }
+            },
+            pagination = new { }
+        });
+        bool badClipLink = false;
+        try { twitch.GetClips(clipNow).GetAwaiter().GetResult(); }
+        catch (InvalidDataException) { badClipLink = true; }
+        Check(badClipLink, "Clip list rejects links that do not point to Twitch");
         fake.Responses.Enqueue("{\"total\":2,\"data\":[{\"user_id\":\"1\",\"user_name\":\"A\"}],\"pagination\":{\"cursor\":\"next\"}}");
         fake.Responses.Enqueue("{\"total\":2,\"data\":[{\"user_id\":\"2\",\"user_name\":\"B\"}],\"pagination\":{}}");
         var followers = twitch.GetFollowers().GetAwaiter().GetResult();

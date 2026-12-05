@@ -48,8 +48,10 @@ namespace TwitchTRA
         readonly DataGridView support = new DataGridView();
         readonly DataGridView statisticsDays = new DataGridView();
         readonly DataGridView statisticsGames = new DataGridView();
+        readonly DataGridView clipsGrid = new DataGridView();
         readonly Label statisticsSummary = new Label();
         readonly Label statisticsInfo = new Label();
+        readonly Label clipsStatus = new Label();
         readonly Label supportSummary = new Label();
         readonly Label supportStatus = new Label();
         readonly ToolTip statusTip = new ToolTip();
@@ -64,6 +66,8 @@ namespace TwitchTRA
         CancellationTokenSource moderationCancel;
         TwitchApi api;
         History history;
+        List<TwitchClip> clips = new List<TwitchClip>();
+        string clipsError;
         bool busy;
         bool weekly = true;
         DateTime eventDate = DateTime.Today;
@@ -170,6 +174,7 @@ namespace TwitchTRA
             var eventsTab = new TabPage("Ereignisse") { BackColor = surface, Padding = new Padding(3) };
             var supportTab = new TabPage("Abos & Bits") { BackColor = surface, Padding = new Padding(3) };
             var statisticsTab = new TabPage("Statistik") { BackColor = surface, Padding = new Padding(3) };
+            var clipsTab = new TabPage("Clips (24h)") { BackColor = surface, Padding = new Padding(3) };
             ConfigureGrid(games);
             ConfigureGrid(changes);
             ConfigureGrid(moderation);
@@ -205,12 +210,14 @@ namespace TwitchTRA
             eventsTab.Controls.Add(CreateEventsView());
             supportTab.Controls.Add(CreateSupportView());
             statisticsTab.Controls.Add(CreateStatisticsView());
+            clipsTab.Controls.Add(CreateClipsView());
             tabs.TabPages.Add(gamesTab);
             tabs.TabPages.Add(followsTab);
             tabs.TabPages.Add(moderationTab);
             tabs.TabPages.Add(eventsTab);
             tabs.TabPages.Add(supportTab);
             tabs.TabPages.Add(statisticsTab);
+            tabs.TabPages.Add(clipsTab);
             root.Controls.Add(tabs, 0, 5);
 
             login.Click += async (s, e) => await Run(Login);
@@ -344,6 +351,54 @@ namespace TwitchTRA
             statusTip.SetToolTip(statisticsSummary, statisticsSummary.Text);
         }
 
+        Control CreateClipsView()
+        {
+            var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, BackColor = surface };
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 36));
+            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            clipsStatus.Dock = DockStyle.Fill;
+            clipsStatus.ForeColor = muted;
+            clipsStatus.AutoEllipsis = true;
+            ConfigureGrid(clipsGrid);
+            clipsGrid.Columns.Add("created", "Erstellt am");
+            clipsGrid.Columns.Add("title", "Clip");
+            clipsGrid.Columns.Add(new DataGridViewLinkColumn {
+                Name = "url", HeaderText = "Twitch-Link", TrackVisitedState = false,
+                LinkColor = Color.FromArgb(190, 160, 255), ActiveLinkColor = Color.White
+            });
+            clipsGrid.CellContentClick += (s, e) => {
+                if (e.RowIndex < 0 || e.ColumnIndex != clipsGrid.Columns["url"].Index) return;
+                string url = Convert.ToString(clipsGrid.Rows[e.RowIndex].Cells["url"].Value);
+                try { Process.Start(url); }
+                catch (Exception ex) { status.Text = "Twitch-Link konnte nicht geöffnet werden: " + ex.Message; }
+            };
+            layout.Controls.Add(clipsStatus, 0, 0);
+            layout.Controls.Add(clipsGrid, 0, 1);
+            return layout;
+        }
+
+        void RenderClips()
+        {
+            clipsGrid.Rows.Clear();
+            if (api == null)
+            {
+                clipsStatus.Text = "Verbinde deinen Kanal, um Clips der letzten 24 Stunden abzurufen.";
+                return;
+            }
+            DateTime end = DateTime.UtcNow;
+            DateTime start = end.AddHours(-24);
+            var recent = clips.Where(x => x.CreatedAt >= start && x.CreatedAt <= end)
+                .OrderByDescending(x => x.CreatedAt).ToList();
+            clipsStatus.Text = recent.Count == 0
+                ? "Keine Clips in den letzten 24 Stunden. Es werden ausschließlich Twitch-Links angezeigt."
+                : recent.Count + " Clip(s) der letzten 24 Stunden · ausschließlich Links zu Twitch.";
+            if (clipsError != null)
+                clipsStatus.Text = "Clips konnten nicht aktualisiert werden: " + clipsError
+                    + (recent.Count == 0 ? "" : " · " + recent.Count + " aktuelle Clip(s) aus dem letzten Abruf.");
+            foreach (var clip in recent)
+                clipsGrid.Rows.Add(clip.CreatedAt.ToLocalTime().ToString("g"), clip.Title, clip.Url);
+        }
+
         Control CreateSupportView()
         {
             var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, BackColor = surface };
@@ -471,6 +526,7 @@ namespace TwitchTRA
                 api = null;
                 history = null;
                 activeSubscriptions = null;
+                clips.Clear();
                 supportStatus.Text = "Abo-Zahl nicht abgerufen. Ereignisse nur bei aktiver Verbindung.";
                 if (!IsDisposed) Render();
                 try { Store.DeleteTokens(); }
@@ -630,6 +686,23 @@ namespace TwitchTRA
             if (api == null) return;
             status.Text = "Aktualisiere Twitch-Daten …";
             await api.Validate();
+            try
+            {
+                clips = await api.GetClips(DateTime.UtcNow);
+                clipsError = null;
+            }
+            catch (HttpRequestException ex)
+            {
+                clipsError = ex.Message;
+            }
+            catch (TaskCanceledException ex)
+            {
+                clipsError = ex.Message;
+            }
+            catch (InvalidDataException ex)
+            {
+                clipsError = ex.Message;
+            }
             var stream = await api.GetStream();
             if (stream != null)
             {
@@ -679,6 +752,7 @@ namespace TwitchTRA
                 api = null;
                 history = null;
                 activeSubscriptions = null;
+                clips.Clear();
                 supportStatus.Text = "Abo-Zahl nicht abgerufen. Ereignisse nur bei aktiver Verbindung.";
                 Render();
                 status.Text = "Abgemeldet. Lokale Statistiken bleiben erhalten.";
@@ -694,6 +768,7 @@ namespace TwitchTRA
             support.Rows.Clear();
             RenderEvents();
             RenderStatistics();
+            RenderClips();
             if (history == null)
             {
                 followersValue.Text = viewersValue.Text = peakValue.Text = changesValue.Text = "–";
