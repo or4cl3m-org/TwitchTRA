@@ -76,6 +76,7 @@ namespace TwitchTRA
         public Dashboard()
         {
             Text = "TwitchTRA – Creator Dashboard";
+            Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
             MinimumSize = new Size(900, 680);
             Size = new Size(1200, 820);
             StartPosition = FormStartPosition.CenterScreen;

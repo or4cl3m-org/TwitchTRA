@@ -109,10 +109,10 @@ class Tests
         var followers = twitch.GetFollowers().GetAwaiter().GetResult();
         Check(followers.Count == 2 && followers[1].Name == "B" && fake.Urls.Last().Contains("after=next"), "Follower JSON arrays and pagination");
         var updateJson = new JavaScriptSerializer();
-        string releaseJson = "{\"tag_name\":\"v1.0.1\",\"draft\":false,\"prerelease\":false,\"assets\":[{\"name\":\"TwitchTRA.exe\",\"state\":\"uploaded\",\"size\":3,\"digest\":\"sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad\",\"browser_download_url\":\"https://github.com/or4cl3m-org/TwitchTRA/releases/download/v1.0.1/TwitchTRA.exe\"}]}";
+        string releaseJson = "{\"tag_name\":\"v1.0.3\",\"draft\":false,\"prerelease\":false,\"assets\":[{\"name\":\"TwitchTRA.exe\",\"state\":\"uploaded\",\"size\":3,\"digest\":\"sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad\",\"browser_download_url\":\"https://github.com/or4cl3m-org/TwitchTRA/releases/download/v1.0.3/TwitchTRA.exe\"}]}";
         var releaseData = updateJson.Deserialize<Dictionary<string, object>>(releaseJson);
         var release = GitHubUpdates.ParseRelease(releaseData);
-        Check(release != null && release.Version.ToString() == "1.0.1" && release.Size == 3, "New release parsed");
+        Check(release != null && release.Version.ToString() == "1.0.3" && release.Size == 3, "New release parsed");
         releaseData["tag_name"] = "v1.0.0";
         Check(GitHubUpdates.ParseRelease(releaseData) == null, "Current version not offered as update");
         releaseData = updateJson.Deserialize<Dictionary<string, object>>(releaseJson.Replace("sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", ""));
@@ -125,7 +125,7 @@ class Tests
         Check(badSource, "Untrusted release URL rejected");
         var updateFake = new FakeTwitch { Status = HttpStatusCode.OK, Response = releaseJson };
         var updater = new GitHubUpdates(new HttpClient(updateFake));
-        Check(updater.Check().GetAwaiter().GetResult().Version.ToString() == "1.0.1", "GitHub release request parsed");
+        Check(updater.Check().GetAwaiter().GetResult().Version.ToString() == "1.0.3", "GitHub release request parsed");
         updateFake.Status = HttpStatusCode.NotFound;
         bool noRelease = false;
         try { updater.Check().GetAwaiter().GetResult(); } catch (InvalidOperationException) { noRelease = true; }
@@ -195,7 +195,7 @@ class Tests
             Check(File.Exists(downloaded), "Valid matching binary downloaded");
             GitHubUpdates.VerifyHash(downloaded, validHash);
             File.Delete(downloaded);
-            validRelease.Version = new Version("1.0.1");
+            validRelease.Version = new Version("1.0.3");
             bool wrongVersion = false;
             try { updater.Download(validRelease, path).GetAwaiter().GetResult(); } catch (InvalidDataException) { wrongVersion = true; }
             Check(wrongVersion && Directory.GetFiles(path, ".TwitchTRA-update-*.tmp").Length == 0, "Mismatched binary version rejected");
