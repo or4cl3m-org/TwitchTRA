@@ -28,7 +28,7 @@ namespace TwitchTRA
 
     public class GitHubUpdates
     {
-        public const string CurrentVersion = "1.0.2";
+        public const string CurrentVersion = "1.0.3";
         const string ReleaseApi = "https://api.github.com/repos/or4cl3m-org/TwitchTRA/releases/latest";
         const long MaximumSize = 100L * 1024 * 1024;
         readonly HttpClient http;
