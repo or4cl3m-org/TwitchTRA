@@ -52,6 +52,23 @@ namespace TwitchTRA
         public string Url { get; set; }
     }
 
+    public class LastBroadcast
+    {
+        public string Title { get; set; }
+        public DateTime CreatedAtUtc { get; set; }
+        public TimeSpan Duration { get; set; }
+        public int Views { get; set; }
+        public string DurationText
+        {
+            get
+            {
+                if (Duration.TotalHours >= 1) return (int)Duration.TotalHours + " h " + Duration.Minutes + " min";
+                if (Duration.TotalMinutes >= 1) return Duration.Minutes + " min";
+                return Duration.Seconds + " s";
+            }
+        }
+    }
+
     public class ViewerStatistics
     {
         public int Count { get; private set; }
@@ -400,6 +417,41 @@ namespace TwitchTRA
                 Game = String.IsNullOrEmpty((string)stream["game_name"]) ? "Ohne Kategorie" : (string)stream["game_name"],
                 Viewers = Convert.ToInt32(stream["viewer_count"])
             };
+        }
+        public async Task<LastBroadcast> GetLastBroadcast()
+        {
+            var result = await Get("videos?user_id=" + Uri.EscapeDataString(UserId) + "&type=archive&sort=time&first=1");
+            var data = (IList)result["data"];
+            if (data.Count == 0) return null;
+            var video = (Dictionary<string, object>)data[0];
+            return new LastBroadcast {
+                Title = (string)video["title"],
+                CreatedAtUtc = DateTime.Parse((string)video["created_at"], CultureInfo.InvariantCulture,
+                    DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal),
+                Duration = ParseDuration((string)video["duration"]),
+                Views = Convert.ToInt32(video["view_count"])
+            };
+        }
+        public static TimeSpan ParseDuration(string duration)
+        {
+            if (String.IsNullOrEmpty(duration)) throw new InvalidDataException("Twitch hat eine ungültige Stream-Dauer geliefert.");
+            long total = 0, value = 0;
+            bool hasDigit = false;
+            foreach (char c in duration)
+            {
+                if (c >= '0' && c <= '9') { value = value * 10 + (c - '0'); hasDigit = true; }
+                else
+                {
+                    long factor = c == 'h' ? 3600 : c == 'm' ? 60 : c == 's' ? 1 : 0;
+                    if (factor == 0 || !hasDigit)
+                        throw new InvalidDataException("Twitch hat eine ungültige Stream-Dauer geliefert: " + duration);
+                    total += value * factor;
+                    value = 0;
+                    hasDigit = false;
+                }
+            }
+            if (hasDigit) throw new InvalidDataException("Twitch hat eine ungültige Stream-Dauer geliefert: " + duration);
+            return TimeSpan.FromSeconds(total);
         }
         public async Task<List<TwitchClip>> GetClips(DateTime nowUtc)
         {

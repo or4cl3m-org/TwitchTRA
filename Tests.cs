@@ -104,6 +104,20 @@ class Tests
         Check(stream != null && stream.GameId == "42" && stream.Viewers == 17, "Live stream JSON array");
         fake.Response = "{\"data\":[]}";
         Check(twitch.GetStream().GetAwaiter().GetResult() == null, "Offline stream JSON array");
+        fake.Response = "{\"data\":[{\"title\":\"Freitagsstream\",\"created_at\":\"2025-01-02T18:00:00Z\",\"duration\":\"3h8m33s\",\"view_count\":1234}],\"pagination\":{}}";
+        var broadcast = twitch.GetLastBroadcast().GetAwaiter().GetResult();
+        Check(broadcast != null && broadcast.Title == "Freitagsstream" && broadcast.Views == 1234 &&
+            broadcast.Duration == new TimeSpan(3, 8, 33) &&
+            broadcast.CreatedAtUtc == new DateTime(2025, 1, 2, 18, 0, 0, DateTimeKind.Utc) &&
+            fake.Url.Contains("videos?user_id=123") && fake.Url.Contains("type=archive") && fake.Url.Contains("first=1"),
+            "Last broadcast numbers pulled from the videos endpoint");
+        Check(broadcast.DurationText == "3 h 8 min", "Broadcast duration formatting");
+        fake.Response = "{\"data\":[],\"pagination\":{}}";
+        Check(twitch.GetLastBroadcast().GetAwaiter().GetResult() == null, "Channel without archive has no last broadcast");
+        Check(TwitchApi.ParseDuration("58m20s") == new TimeSpan(0, 58, 20) && TwitchApi.ParseDuration("33s") == TimeSpan.FromSeconds(33), "Twitch duration formats parsed");
+        bool badDuration = false;
+        try { TwitchApi.ParseDuration("3x8m"); } catch (InvalidDataException) { badDuration = true; }
+        Check(badDuration, "Invalid broadcast duration rejected");
         DateTime clipNow = new DateTime(2025, 1, 2, 12, 0, 0, DateTimeKind.Utc);
         DateTime clipStart = clipNow.AddHours(-24);
         var clipJson = new JavaScriptSerializer();

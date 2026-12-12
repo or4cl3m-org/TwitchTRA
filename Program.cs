@@ -74,6 +74,8 @@ namespace TwitchTRA
         int? activeSubscriptions;
         bool loadingPreferences;
         Sample lastStream;
+        LastBroadcast lastBroadcast;
+        string lastBroadcastError;
         DateTime lastUpdate;
         string renderedLiveStatus;
 
@@ -283,8 +285,16 @@ namespace TwitchTRA
             string live = lastStream == null ? "Offline" : hideLiveViewers.Checked
                 ? "Live: Zuschauerzahl ausgeblendet · " + lastStream.Game
                 : "Live: " + lastStream.Viewers + " Zuschauer · " + lastStream.Game;
-            renderedLiveStatus = "Angemeldet als " + api.Login + " · " + live + " · Aktualisiert: " + lastUpdate.ToString("HH:mm:ss");
+            string last = lastBroadcast == null
+                ? "Letzter Stream: " + (lastBroadcastError == null ? "keine Aufzeichnung" : "nicht abrufbar")
+                : "Letzter Stream (" + lastBroadcast.CreatedAtUtc.ToLocalTime().ToString("dd.MM.yyyy") + "): "
+                    + lastBroadcast.Views.ToString("N0") + " Aufrufe · " + lastBroadcast.DurationText;
+            renderedLiveStatus = "Angemeldet als " + api.Login + " · " + live + " · " + last + " · Aktualisiert: " + lastUpdate.ToString("HH:mm:ss");
             status.Text = renderedLiveStatus;
+            string tip = renderedLiveStatus;
+            if (lastBroadcast != null) tip += "\nLetzter Stream: " + lastBroadcast.Title;
+            if (lastBroadcastError != null) tip += "\nLetzter Stream nicht abrufbar: " + lastBroadcastError;
+            statusTip.SetToolTip(status, tip);
         }
 
         Control CreateStatisticsView()
@@ -527,6 +537,9 @@ namespace TwitchTRA
                 history = null;
                 activeSubscriptions = null;
                 clips.Clear();
+                lastStream = null;
+                lastBroadcast = null;
+                lastBroadcastError = null;
                 supportStatus.Text = "Abo-Zahl nicht abgerufen. Ereignisse nur bei aktiver Verbindung.";
                 if (!IsDisposed) Render();
                 try { Store.DeleteTokens(); }
@@ -703,6 +716,23 @@ namespace TwitchTRA
             {
                 clipsError = ex.Message;
             }
+            try
+            {
+                lastBroadcast = await api.GetLastBroadcast();
+                lastBroadcastError = null;
+            }
+            catch (HttpRequestException ex)
+            {
+                lastBroadcastError = ex.Message;
+            }
+            catch (TaskCanceledException ex)
+            {
+                lastBroadcastError = ex.Message;
+            }
+            catch (InvalidDataException ex)
+            {
+                lastBroadcastError = ex.Message;
+            }
             var stream = await api.GetStream();
             if (stream != null)
             {
@@ -753,6 +783,9 @@ namespace TwitchTRA
                 history = null;
                 activeSubscriptions = null;
                 clips.Clear();
+                lastStream = null;
+                lastBroadcast = null;
+                lastBroadcastError = null;
                 supportStatus.Text = "Abo-Zahl nicht abgerufen. Ereignisse nur bei aktiver Verbindung.";
                 Render();
                 status.Text = "Abgemeldet. Lokale Statistiken bleiben erhalten.";
